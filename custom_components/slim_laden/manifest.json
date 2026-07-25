@@ -5,7 +5,7 @@
   "documentation": "https://github.com/JOUW_NAAM/slim-laden",
   "issue_tracker": "https://github.com/JOUW_NAAM/slim-laden/issues",
   "dependencies": [],
-  "codeowners": ["@JOUW_NAAM"],
+  "codeowners": ["@JMartijnschrooten-arch"],
   "requirements": [],
   "iot_class": "calculated",
   "integration_type": "hub",
