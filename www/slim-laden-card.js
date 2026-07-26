@@ -4,39 +4,30 @@
  * Toont per apparaat waar de stroom nu vandaan komt (zon / goedkoop net /
  * wachten), plus laadstroom voor regelbare apparaten, en de hoofdschakelaar.
  *
- * Lit wordt uit Home Assistant zelf gehaald wanneer mogelijk (geen internet
- * nodig, sneller). Lukt dat niet, dan valt het terug op een CDN.
+ * Lit wordt hergebruikt uit Home Assistant zelf: we pakken de LitElement-
+ * basisklasse plus html en css uit een bestaand HA-element. Geen internet en
+ * geen aparte import nodig.
  */
 
-async function getLit() {
-  // 1) Probeer Lit uit een bestaand, op Lit gebouwd HA-element te halen.
-  //    De basisklasse van bv. hui-view IS LitElement.
-  const el =
-    customElements.get("hui-view") ||
-    customElements.get("hui-entities-card") ||
-    customElements.get("ha-card");
-  if (el) {
-    let proto = el;
-    // Klim omhoog in de prototype-keten tot we een klasse met de Lit-API vinden.
-    for (let i = 0; i < 6 && proto; i++) {
-      proto = Object.getPrototypeOf(proto);
-      if (proto && proto.prototype && proto.prototype.createRenderRoot) {
-        // Dit is (waarschijnlijk) LitElement. html/css importeren we los.
-        try {
-          const lit = await import("lit");
-          return { LitElement: proto, html: lit.html, css: lit.css };
-        } catch (e) {
-          /* val door naar CDN */
-        }
-      }
-    }
+// Leen LitElement, html en css uit een bestaand HA-element. Dit is de
+// methode uit de officiële Home Assistant-ontwikkeldocumentatie en werkt
+// zonder internet of aparte import.
+//
+// Belangrijk: bij het laden van de pagina bestaat ha-panel-lovelace soms nog
+// niet. We wachten daarom tot het beschikbaar is, anders zou de kaart zich
+// niet registreren ("Custom element doesn't exist").
+async function getLitElement() {
+  let base = customElements.get("ha-panel-lovelace");
+  if (!base) {
+    await customElements.whenDefined("ha-panel-lovelace");
+    base = customElements.get("ha-panel-lovelace");
   }
-  // 2) Terugval: CDN.
-  const lit = await import("https://unpkg.com/lit-element@2.5.1/lit-element.js?module");
-  return { LitElement: lit.LitElement, html: lit.html, css: lit.css };
+  return Object.getPrototypeOf(base);
 }
 
-const { LitElement, html, css } = await getLit();
+const LitElement = await getLitElement();
+const html = LitElement.prototype.html;
+const css = LitElement.prototype.css;
 
 // --- Betekenis per status: kleur, label, icoon ---------------------------
 // De kleur codeert de energiebron, niet de decoratie:
@@ -68,13 +59,30 @@ class SlimLadenCard extends LitElement {
 
   // Bronnen voor de advies-grafiek (optioneel).
   _priceEntity() {
-    return this._config.price_entity || "sensor.energieprijzen_reeks";
+    return this._config.price_entity || "sensor.entso_average_electricity_price";
   }
   _priceAttr() {
     return this._config.price_attribute || "prices";
   }
   _forecastEntity() {
-    return this._config.forecast_entity || null;
+    return (
+      this._config.forecast_entity ||
+      "sensor.solcast_pv_forecast_forecast_next_x_hours"
+    );
+  }
+  _forecastAttr() {
+    return this._config.forecast_attribute || "forecast";
+  }
+
+  // Haal de prijzen als platte lijst getallen, ongeacht de vorm.
+  _priceList() {
+    const obj = this.hass.states[this._priceEntity()];
+    if (!obj) return null;
+    const raw = obj.attributes[this._priceAttr()];
+    if (!raw || !raw.length) return null;
+    return raw.map((p) =>
+      typeof p === "object" && p !== null ? Number(p.price) : Number(p)
+    );
   }
 
   getCardSize() {
@@ -169,6 +177,28 @@ class SlimLadenCard extends LitElement {
     // Laadbalk voor regelbare apparaten: aandeel van de max (16A ~ vol).
     const ampPct = amps ? Math.min(100, (amps / 16) * 100) : 0;
 
+    // Deadline: de integratie maakt zelf een time-entiteit aan met
+    // "<naam> klaar vóór". We zoeken 'm op via de friendly_name, want de
+    // exacte entity_id kan per HA-installatie iets verschillen.
+    const naamKort = naam.trim().toLowerCase();
+    let deadlineEntity = null;
+    for (const id of Object.keys(this.hass.states)) {
+      if (!id.startsWith("time.")) continue;
+      const fn = (this.hass.states[id].attributes.friendly_name || "").toLowerCase();
+      if (fn.includes(naamKort) && fn.includes("klaar")) {
+        deadlineEntity = id;
+        break;
+      }
+    }
+    const deadlineState = deadlineEntity ? this.hass.states[deadlineEntity] : null;
+    let deadlineTijd = "";
+    if (deadlineState && deadlineState.state) {
+      deadlineTijd = deadlineState.state.slice(0, 5); // 'HH:MM'
+    } else if (a.deadline) {
+      deadlineTijd = a.deadline;
+    }
+    const heeftDeadline = !!deadlineState;
+
     return html`
       <div
         class="row ${draait ? "active" : "idle"} ${magZoeken === false ? "paused" : ""}"
@@ -195,6 +225,23 @@ class SlimLadenCard extends LitElement {
           <div class="line2">
             ${a.toelichting || (draait ? "draait" : "staat uit")}
           </div>
+          ${heeftDeadline
+            ? html`<div class="deadline">
+                <svg viewBox="0 0 24 24" class="klok" aria-hidden="true">
+                  <path d="M12 8v5l3 2M12 3a9 9 0 100 18 9 9 0 000-18z"
+                    fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <span>klaar vóór</span>
+                <input
+                  type="time"
+                  class="tijd"
+                  .value=${deadlineTijd}
+                  @change=${(e) => this._setDeadline(deadlineEntity, e.target.value)}
+                  @click=${(e) => e.stopPropagation()}
+                />
+              </div>`
+            : ""}
           ${amps && magZoeken !== false
             ? html`<div class="bar">
                 <div class="fill" style="width:${ampPct}%"></div>
@@ -225,11 +272,20 @@ class SlimLadenCard extends LitElement {
     this.hass.callService("switch", "toggle", { entity_id: entity });
   }
 
+  _setDeadline(timeEntity, tijd) {
+    // tijd is 'HH:MM'. De time-entiteit verwacht 'HH:MM:SS'.
+    if (!tijd) return;
+    const waarde = tijd.length === 5 ? `${tijd}:00` : tijd;
+    this.hass.callService("time", "set_value", {
+      entity_id: timeEntity,
+      time: waarde,
+    });
+  }
+
   // --- Advies: bouw een uurlijkse reeks met prijs, zon en aanbeveling ----
   _buildForecast() {
     const uren = [];
-    const priceObj = this.hass.states[this._priceEntity()];
-    const prices = priceObj ? priceObj.attributes[this._priceAttr()] : null;
+    const prices = this._priceList();
     if (!prices || !prices.length) return null;
 
     // Zon per uur (Wh), genormaliseerd uit Forecast.Solar of Solcast.
@@ -277,27 +333,31 @@ class SlimLadenCard extends LitElement {
     const a = this.hass.states[ent].attributes;
     const out = {};
 
-    // Forecast.Solar: attribuut 'watt_hours' of 'watt_hours_period' als
-    // { "2026-07-25 13:00:00": 1234, ... }
+    // Solcast (jouw sensor): attribuut 'forecast' = lijst van
+    // { period_end, pv_estimate (kW) } per half uur.
+    const sc =
+      a[this._forecastAttr()] ||
+      a.detailed_forecast ||
+      a.detailedHourly ||
+      a.detailedForecast;
+    if (Array.isArray(sc)) {
+      for (const item of sc) {
+        const stamp = item.period_end || item.period_start;
+        const d = new Date(stamp);
+        if (isNaN(d)) continue;
+        // kW over een half uur -> Wh: kW * 1000 * 0.5.
+        const wh = Number(item.pv_estimate) * 1000 * 0.5;
+        out[this._hourKey(d)] = (out[this._hourKey(d)] || 0) + wh;
+      }
+      return out;
+    }
+
+    // Forecast.Solar-terugval: 'watt_hours' als object.
     const fs = a.watt_hours || a.watt_hours_period;
     if (fs && typeof fs === "object") {
       for (const [k, v] of Object.entries(fs)) {
         const d = new Date(k.replace(" ", "T"));
         if (!isNaN(d)) out[this._hourKey(d)] = (out[this._hourKey(d)] || 0) + Number(v);
-      }
-      return out;
-    }
-
-    // Solcast: 'detailedForecast' of 'detailedHourly' = lijst van
-    // { period_start, pv_estimate (kW) }. Half-uur -> per uur optellen.
-    const sc = a.detailedHourly || a.detailedForecast;
-    if (Array.isArray(sc)) {
-      for (const item of sc) {
-        const d = new Date(item.period_start);
-        if (isNaN(d)) continue;
-        // kW gemiddeld over interval -> Wh: kW * 1000 * intervaluur.
-        const wh = Number(item.pv_estimate) * 1000 * 0.5;
-        out[this._hourKey(d)] = (out[this._hourKey(d)] || 0) + wh;
       }
       return out;
     }
@@ -483,6 +543,35 @@ class SlimLadenCard extends LitElement {
         overflow: hidden;
         text-overflow: ellipsis;
         margin-top: 2px;
+      }
+      .deadline {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        margin-top: 6px;
+        font-size: 0.75rem;
+        color: var(--secondary-text-color);
+      }
+      .deadline .klok {
+        width: 14px;
+        height: 14px;
+        flex: none;
+        opacity: 0.7;
+      }
+      .tijd {
+        border: 1px solid var(--divider-color, rgba(0, 0, 0, 0.15));
+        border-radius: 7px;
+        background: transparent;
+        color: var(--primary-text-color);
+        font-size: 0.78rem;
+        font-weight: 600;
+        padding: 2px 6px;
+        font-family: inherit;
+        cursor: pointer;
+      }
+      .tijd::-webkit-calendar-picker-indicator {
+        cursor: pointer;
+        opacity: 0.6;
       }
       .bar {
         position: relative;

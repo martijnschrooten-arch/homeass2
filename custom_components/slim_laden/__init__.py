@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant
 from .const import DOMAIN
 from .coordinator import SlimLadenCoordinator
 
-PLATFORMS = ["sensor", "switch"]
+PLATFORMS = ["sensor", "switch", "time"]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

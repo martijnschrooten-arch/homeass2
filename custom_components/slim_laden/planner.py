@@ -46,6 +46,7 @@ class Device:
     priority: int                     # lager = belangrijker
     deadline: str | None              # "07:00" of None (vaste terugval)
     deadline_entity: str | None       # helper die de deadline per keer overrulet
+    start_after: str | None           # "niet eerder dan" tijd, of None
     run_hours: float                  # benodigde draaiuren
     interruptible: bool
     auto_reset: bool                  # zoek-knop uit als apparaat klaar is
@@ -133,6 +134,44 @@ def _hours_until_deadline(now: datetime, deadline: str | None) -> float | None:
     if target <= now:
         target += timedelta(days=1)
     return (target - now).total_seconds() / 3600.0
+
+
+def _before_start_after(now: datetime, start_after: str | None, deadline: str | None = None) -> bool:
+    """True als we NU vóór de 'niet eerder dan'-tijd zitten.
+
+    Slim omgaan met nachtvensters: als de starttijd 's avonds is (bijv. 22:00)
+    en de deadline de volgende ochtend (07:00), dan hoort 04:00 's nachts ná
+    de starttijd te vallen, niet ervoor. We bepalen daarom of we ons in het
+    venster [start_after .. deadline] bevinden.
+    """
+    if not start_after:
+        return False
+    try:
+        sh, sm = (int(x) for x in start_after.split(":"))
+    except ValueError:
+        return False
+    grens = now.replace(hour=sh, minute=sm, second=0, microsecond=0)
+
+    # Bepaal of het een nachtvenster is: starttijd later op de klok dan deadline.
+    nacht = False
+    if deadline:
+        try:
+            dh, dm = (int(x) for x in deadline.split(":"))
+            nacht = (sh, sm) > (dh, dm)
+        except ValueError:
+            pass
+
+    if nacht:
+        # Nachtvenster: we zijn 'ervoor' alleen overdag, tussen deadline en
+        # starttijd. Na de starttijd (avond) en in de vroege ochtend (vóór
+        # deadline) zijn we erin/erna en mag het draaien.
+        dh, dm = (int(x) for x in deadline.split(":"))
+        deadline_moment = now.replace(hour=dh, minute=dm, second=0, microsecond=0)
+        # 'Ervoor' = na de deadline van vanochtend én vóór de starttijd vanavond.
+        return deadline_moment <= now < grens
+
+    # Gewoon dagvenster.
+    return now < grens
 
 
 def _cheapest_window_now(
@@ -240,6 +279,19 @@ def plan(
             continue
 
         tot_deadline = _hours_until_deadline(now, device.deadline)
+
+        # 'Niet eerder dan'-tijd: vóór dat moment wacht het apparaat, tenzij
+        # de deadline al zo dringt dat het anders niet meer op tijd klaar is.
+        if _before_start_after(now, device.start_after, device.deadline):
+            deadline_dringt = (
+                tot_deadline is not None and tot_deadline <= hours_needed + 0.25
+            )
+            if not deadline_dringt:
+                beslissingen.append(
+                    Decision(device.name, False, REASON_WAIT, hours_needed,
+                             f"wacht op starttijd {device.start_after}")
+                )
+                continue
 
         # --- Stap 1: zon-overschot ---
         if device.regelbaar and device.solar_prefer:

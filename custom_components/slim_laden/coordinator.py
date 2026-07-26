@@ -18,6 +18,8 @@ from .const import (
     CONF_PRICE_ATTRIBUTE,
     CONF_MAX_GRID_POWER,
     CONF_UPDATE_INTERVAL,
+    CONF_PV_POWER_SENSOR,
+    CONF_PV_POWER_THRESHOLD,
     CONF_DEVICES,
     CONF_DEV_NAME,
     CONF_DEV_SWITCH,
@@ -30,6 +32,7 @@ from .const import (
     CONF_DEV_PRIORITY,
     CONF_DEV_DEADLINE,
     CONF_DEV_DEADLINE_ENTITY,
+    CONF_DEV_START_AFTER,
     CONF_DEV_RUN_HOURS,
     CONF_DEV_SOC_SENSOR,
     CONF_DEV_CAPACITY,
@@ -132,6 +135,20 @@ class SlimLadenCoordinator(DataUpdateCoordinator):
     def register_search_switch(self, name: str, entity) -> None:
         self._search_switches[name] = entity
 
+    def set_device_deadline(self, name: str, hhmm: str) -> None:
+        """Zet de verstelbare deadline (uu:mm) voor een apparaat."""
+        for dev in self.devices:
+            if dev.name == name:
+                dev.deadline = hhmm
+                break
+
+    def set_device_start_after(self, name: str, hhmm: str | None) -> None:
+        """Zet de 'niet eerder dan'-tijd (uu:mm) of None voor geen beperking."""
+        for dev in self.devices:
+            if dev.name == name:
+                dev.start_after = hhmm
+                break
+
     def _device_is_on(self, dev) -> bool:
         """Draait dit apparaat nu?
 
@@ -194,6 +211,7 @@ class SlimLadenCoordinator(DataUpdateCoordinator):
                     priority=int(d.get(CONF_DEV_PRIORITY, 10)),
                     deadline=d.get(CONF_DEV_DEADLINE) or None,
                     deadline_entity=d.get(CONF_DEV_DEADLINE_ENTITY) or None,
+                    start_after=d.get(CONF_DEV_START_AFTER) or None,
                     run_hours=float(d.get(CONF_DEV_RUN_HOURS, 0) or 0),
                     interruptible=bool(d.get(CONF_DEV_INTERRUPTIBLE, True)),
                     auto_reset=bool(d.get(CONF_DEV_AUTO_RESET, False)),
@@ -256,10 +274,20 @@ class SlimLadenCoordinator(DataUpdateCoordinator):
             )
             return None
         try:
-            return [float(p) for p in prices]
+            # Twee vormen worden ondersteund:
+            #  1) platte lijst getallen: [0.10, 0.11, ...]
+            #  2) lijst van objecten met een 'price'-veld (ENTSO/Nordpool-stijl):
+            #     [{"time": ..., "price": 0.10}, ...]
+            out = []
+            for p in prices:
+                if isinstance(p, dict):
+                    out.append(float(p.get("price")))
+                else:
+                    out.append(float(p))
+            return out
         except (ValueError, TypeError):
             _LOGGER.warning(
-                "Slim Laden: prijs-attribuut '%s' bevat geen lijst van getallen", attr
+                "Slim Laden: prijs-attribuut '%s' bevat geen herkenbare prijzen", attr
             )
             return None
 

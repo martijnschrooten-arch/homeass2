@@ -48,7 +48,8 @@
           "select_entity": "Select-entiteit (bij methode 'select', bijv. select.wasmachine)",
           "select_option": "Optie om te kiezen bij start (bijv. run)",
           "run_sensor": "Sensor die toont of het apparaat draait (bijv. machinestatus)",
-          "run_sensor_states": "Statussen die 'draait nu' betekenen, komma-gescheiden (bijv. Run,running)"
+          "run_sensor_states": "Statussen die 'draait nu' betekenen, komma-gescheiden (bijv. Run,running)",
+          "start_after": "Niet eerder starten dan deze tijd (uu:mm), leeg = geen beperking"
         }
       },
       "add_more": {
@@ -106,7 +107,8 @@
           "select_entity": "Select-entiteit (bij methode 'select', bijv. select.wasmachine)",
           "select_option": "Optie om te kiezen bij start (bijv. run)",
           "run_sensor": "Sensor die toont of het apparaat draait (bijv. machinestatus)",
-          "run_sensor_states": "Statussen die 'draait nu' betekenen, komma-gescheiden (bijv. Run,running)"
+          "run_sensor_states": "Statussen die 'draait nu' betekenen, komma-gescheiden (bijv. Run,running)",
+          "start_after": "Niet eerder starten dan deze tijd (uu:mm), leeg = geen beperking"
         }
       }
     }

@@ -55,6 +55,16 @@ class SlimLadenStatusSensor(CoordinatorEntity, SensorEntity):
             attrs["toegewezen_vermogen_w"] = round(dec.assigned_power)
         if dec.set_current is not None:
             attrs["laadstroom_a"] = dec.set_current
+        # Deadline-info zodat de kaart een tijdkiezer kan tonen.
+        dev = next(
+            (d for d in self.coordinator.devices if d.name == self._device_name),
+            None,
+        )
+        if dev is not None:
+            if dev.deadline_entity:
+                attrs["deadline_helper"] = dev.deadline_entity
+            if dev.deadline:
+                attrs["deadline"] = dev.deadline
         return attrs
 
     @property

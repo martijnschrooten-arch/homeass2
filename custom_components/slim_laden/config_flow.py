@@ -32,6 +32,7 @@ from .const import (
     CONF_DEV_PRIORITY,
     CONF_DEV_DEADLINE,
     CONF_DEV_DEADLINE_ENTITY,
+    CONF_DEV_START_AFTER,
     CONF_DEV_RUN_HOURS,
     CONF_DEV_SOC_SENSOR,
     CONF_DEV_CAPACITY,
@@ -121,6 +122,9 @@ def _device_schema(defaults: dict | None = None) -> vol.Schema:
                 CONF_DEV_DEADLINE_ENTITY, default=d.get(CONF_DEV_DEADLINE_ENTITY, "")
             ): cv.string,
             vol.Optional(
+                CONF_DEV_START_AFTER, default=d.get(CONF_DEV_START_AFTER, "")
+            ): cv.string,
+            vol.Optional(
                 CONF_DEV_RUN_HOURS, default=d.get(CONF_DEV_RUN_HOURS, 2)
             ): vol.All(vol.Coerce(float), vol.Range(min=0, max=24)),
             vol.Optional(
@@ -185,6 +189,7 @@ def _parse_device(user_input: dict) -> dict:
         CONF_DEV_PRIORITY: user_input[CONF_DEV_PRIORITY],
         CONF_DEV_DEADLINE: user_input.get(CONF_DEV_DEADLINE) or None,
         CONF_DEV_DEADLINE_ENTITY: user_input.get(CONF_DEV_DEADLINE_ENTITY) or None,
+        CONF_DEV_START_AFTER: user_input.get(CONF_DEV_START_AFTER) or None,
         CONF_DEV_RUN_HOURS: user_input.get(CONF_DEV_RUN_HOURS, 0),
         CONF_DEV_INTERRUPTIBLE: user_input.get(CONF_DEV_INTERRUPTIBLE, True),
         CONF_DEV_AUTO_RESET: user_input.get(CONF_DEV_AUTO_RESET, False),
